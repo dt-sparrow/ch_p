@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Задача китайского почтальона</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #f0f4f8;
+            padding: 20px;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .header h1 {
+            font-size: 2em;
+            color: #2c3e50;
+        }
+        .upload-zone {
+            background: #fff;
+            border: 3px dashed #b0c4de;
+            border-radius: 16px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.3s;
+            margin-bottom: 25px;
+        }
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: #5b9bd5;
+            background: #e8f0fe;
+        }
+        .upload-zone input { display: none; }
+        .upload-zone p { color: #555; font-size: 1.1em; }
+
+        .result-panel {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        .canvas-box {
+            flex: 1 1 700px;
+            background: #fff;
+            border-radius: 16px;
+            padding: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+            min-width: 500px;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            border-radius: 10px;
+        }
+        .info-box {
+            flex: 1 1 280px;
+            background: #fff;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .info-box h3 {
+            color: #2c3e50;
+            border-bottom: 2px solid #5b9bd5;
+            padding-bottom: 8px;
+        }
+        .stat { display: flex; justify-content: space-between; }
+        .stat span:first-child { color: #777; }
+        .stat span:last-child { font-weight: bold; color: #2c3e50; }
+        .route-box {
+            background: #f8fafc;
+            border-radius: 10px;
+            padding: 12px;
+            max-height: 250px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 13px;
+            word-break: break-all;
+            color: #334155;
+            line-height: 1.6;
+        }
+        .error {
+            color: #e74c3c;
+            background: #fdecea;
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 15px;
+        }
+        .no-result {
+            color: #999;
+            text-align: center;
+            padding: 40px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>Задача китайского почтальона</h1>
+        <p style="color:#666">Загрузите граф — получите маршрут и визуализацию</p>
+    </div>
+
+    <div class="upload-zone" id="dropZone">
+        <p><strong>Нажмите</strong> или <strong>перетащите</strong> файл input.txt</p>
+        <p style="font-size:0.85em; color:#999;">Формат: n m<br>u v w (по одному ребру на строку)</p>
+        <input type="file" id="fileInput" accept=".txt">
+    </div>
+
+    <div id="result" style="display:none;">
+        <div class="result-panel">
+            <div class="canvas-box">
+                <canvas id="canvas"></canvas>
+            </div>
+            <div class="info-box">
+                <h3>Результаты</h3>
+                <div class="stat"><span>Вершин:</span><span id="statV">-</span></div>
+                <div class="stat"><span>Рёбер:</span><span id="statE">-</span></div>
+                <div class="stat"><span>Нечётных вершин:</span><span id="statOdd">-</span></div>
+                <div class="stat"><span>Сумма весов:</span><span id="statSum">-</span></div>
+                <div class="stat"><span>Добавлено:</span><span id="statAdd">-</span></div>
+                <div class="stat"><span><strong>Общая длина:</strong></span><span id="statTotal" style="font-size:1.2em; color:#e74c3c;">-</span></div>
+                <h3 style="margin-top:10px;">🗺 Маршрут</h3>
+                <div class="route-box" id="routeBox">—</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="errorBox" class="error" style="display:none;"></div>
+</div>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer.files.length) {
+            handleFile(e.dataTransfer.files[0]);
+        }
+    });
+    fileInput.addEventListener('change', e => {
+        if (e.target.files.length) handleFile(e.target.files[0]);
+    });
+
+    function handleFile(file) {
+        document.getElementById('errorBox').style.display = 'none';
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = parseInput(e.target.result);
+                const result = solveChinesePostman(data);
+                displayResult(result, data);
+            } catch (err) {
+                showError(err.message);
+            }
+        };
+        reader.readAsText(file);
+    }
+
+    function parseInput(text) {
+        const lines = text.trim().split(/\r?\n/).filter(l => l.trim() !== '');
+        if (lines.length < 1) throw new Error('Файл пуст');
+        const first = lines[0].trim().split(/\s+/);
+        if (first.length < 2) throw new Error('Первая строка должна содержать n и m');
+        const n = parseInt(first[0]);
+        const m = parseInt(first[1]);
+        if (isNaN(n) || isNaN(m) || n <= 0 || m < 0) throw new Error('Некорректные n или m');
+
+        const originalEdges = [];
+        const degree = Array(n + 1).fill(0);
+        let total = 0;
+
+        // матрица расстояний
+        const dist = Array.from({length: n + 1}, () => Array(n + 1).fill(Infinity));
+        for (let i = 1; i <= n; i++) dist[i][i] = 0;
+
+        for (let i = 0; i < m; i++) {
+            if (i + 1 >= lines.length) throw new Error(`Ожидалось ${m} рёбер, найдено ${i}`);
+            const parts = lines[i + 1].trim().split(/\s+/);
+            if (parts.length < 3) throw new Error(`Строка ${i + 2}: нужно u v w`);
+            const u = parseInt(parts[0]);
+            const v = parseInt(parts[1]);
+            const w = parseInt(parts[2]);
+            if (u < 1 || u > n || v < 1 || v > n) throw new Error(`Вершины ${u} или ${v} вне диапазона 1..${n}`);
+            total += w;
+            degree[u]++;
+            degree[v]++;
+            if (w < dist[u][v]) {
+                dist[u][v] = w;
+                dist[v][u] = w;
+            }
+            originalEdges.push({u, v, w});
+        }
+
+        return { n, m, originalEdges, degree, total, dist };
+    }
+
+    function solveChinesePostman(data) {
+        let { n, m, originalEdges, degree, total, dist } = data;
+
+        // собираем нечётные вершины
+        const odd = [];
+        for (let i = 1; i <= n; i++) {
+            if (degree[i] % 2 !== 0) odd.push(i);
+        }
+
+        // дублирующие рёбра (из кратчайших путей)
+        let extraEdges = [];
+        let extraWeight = 0;
+
+        if (odd.length > 0) {
+            // Флойд-Уоршелл
+            for (let k = 1; k <= n; k++) {
+                for (let i = 1; i <= n; i++) {
+                    if (dist[i][k] === Infinity) continue;
+                    for (let j = 1; j <= n; j++) {
+                        if (dist[k][j] === Infinity) continue;
+                        if (dist[i][k] + dist[k][j] < dist[i][j]) {
+                            dist[i][j] = dist[i][k] + dist[k][j];
+                        }
+                    }
+                }
+            }
+
+            // next для восстановления путей
+            const next = Array.from({length: n + 1}, () => Array(n + 1).fill(-1));
+            for (let i = 1; i <= n; i++)
+                for (let j = 1; j <= n; j++)
+                    if (dist[i][j] !== Infinity) next[i][j] = j;
+            for (let k = 1; k <= n; k++) {
+                for (let i = 1; i <= n; i++) {
+                    for (let j = 1; j <= n; j++) {
+                        if (dist[i][k] !== Infinity && dist[k][j] !== Infinity) {
+                            if (dist[i][k] + dist[k][j] < dist[i][j]) {
+                                dist[i][j] = dist[i][k] + dist[k][j];
+                                next[i][j] = next[i][k];
+                            }
+                        }
+                    }
+                }
+            }
+
+            // DP по подмножествам
+            const k = odd.length;
+            const dp = Array(1 << k).fill(Infinity);
+            const prevMask = Array(1 << k).fill(-1);
+            dp[0] = 0;
+
+            for (let mask = 0; mask < (1 << k); mask++) {
+                if (dp[mask] === Infinity) continue;
+                let first = -1;
+                for (let i = 0; i < k; i++) {
+                    if (!(mask & (1 << i))) { first = i; break; }
+                }
+                if (first === -1) continue;
+                for (let j = first + 1; j < k; j++) {
+                    if (!(mask & (1 << j))) {
+                        const u = odd[first], v = odd[j];
+                        if (dist[u][v] === Infinity) continue;
+                        const newMask = mask | (1 << first) | (1 << j);
+                        const cand = dp[mask] + dist[u][v];
+                        if (cand < dp[newMask]) {
+                            dp[newMask] = cand;
+                            prevMask[newMask] = mask;
+                        }
+                    }
+                }
+            }
+
+            // Восстанавливаем пары и пути
+            let curMask = (1 << k) - 1;
+            const pairs = [];
+            while (curMask !== 0) {
+                const pm = prevMask[curMask];
+                const diff = curMask ^ pm;
+                const vs = [];
+                for (let i = 0; i < k; i++) {
+                    if (diff & (1 << i)) vs.push(odd[i]);
+                }
+                pairs.push([vs[0], vs[1]]);
+                curMask = pm;
+            }
+
+            for (const [u, v] of pairs) {
+                let cur = u;
+                while (cur !== v) {
+                    const nxt = next[cur][v];
+                    extraEdges.push({u: cur, v: nxt, w: dist[cur][nxt]});
+                    cur = nxt;
+                }
+            }
+            extraWeight = dp[(1 << k) - 1];
+        }
+
+        // объединяем рёбра
+        const allEdges = [...originalEdges, ...extraEdges];
+
+        // строим эйлеров цикл
+        const adj = Array.from({length: n + 1}, () => []);
+        allEdges.forEach(({u, v, w}, idx) => {
+            adj[u].push({to: v, w, used: false, rev: adj[v].length});
+            adj[v].push({to: u, w, used: false, rev: adj[u].length - 1});
+        });
+
+        const stack = [1];
+        const route = [];
+        while (stack.length > 0) {
+            const v = stack[stack.length - 1];
+            let found = false;
+            for (const e of adj[v]) {
+                if (!e.used) {
+                    e.used = true;
+                    adj[e.to][e.rev].used = true;
+                    stack.push(e.to);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                route.push(v);
+                stack.pop();
+            }
+        }
+        route.reverse();
+
+        return {
+            totalWeight: total,
+            extraWeight,
+            finalWeight: total + extraWeight,
+            oddCount: odd.length,
+            route,
+            allEdges,
+            n, m
+        };
+    }
+
+    function displayResult(result, data) {
+        document.getElementById('result').style.display = 'block';
+        document.getElementById('statV').textContent = data.n;
+        document.getElementById('statE').textContent = data.m;
+        document.getElementById('statOdd').textContent = result.oddCount;
+        document.getElementById('statSum').textContent = result.totalWeight;
+        document.getElementById('statAdd').textContent = result.extraWeight;
+        document.getElementById('statTotal').textContent = result.finalWeight;
+
+        const routeStr = result.route.join(' → ');
+        document.getElementById('routeBox').textContent = routeStr;
+
+        drawGraph(data.n, result.allEdges, result.route, result.extraWeight > 0 ? data.originalEdges.length : -1);
+    }
+
+    function drawGraph(n, edges, route, originalCount) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const w = rect.width - 30;
+        const h = 500;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        ctx.clearRect(0, 0, w, h);
+
+        const cx = w / 2;
+        const cy = h / 2;
+        const r = Math.min(w, h) / 2 - 50;
+
+        const pos = {};
+        for (let i = 1; i <= n; i++) {
+            const angle = (i - 1) * 2 * Math.PI / n - Math.PI / 2;
+            pos[i] = { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
+        }
+
+        // счётчик одинаковых рёбер
+        const edgeCount = new Map();
+        const drawnCount = new Map();
+
+        edges.forEach(({u, v}) => {
+            const key = u < v ? `${u},${v}` : `${v},${u}`;
+            edgeCount.set(key, (edgeCount.get(key) || 0) + 1);
+        });
+
+        // рисуем рёбра
+        edges.forEach(({u, v, w}) => {
+            const key = u < v ? `${u},${v}` : `${v},${u}`;
+            const totalCnt = edgeCount.get(key);
+            const curIdx = drawnCount.get(key) || 0;
+            drawnCount.set(key, curIdx + 1);
+
+            const offset = totalCnt > 1 ? (curIdx - (totalCnt - 1) / 2) * 12 : 0;
+
+            const p1 = pos[u], p2 = pos[v];
+            const dx = p2.x - p1.x, dy = p2.y - p1.y;
+            const len = Math.sqrt(dx * dx + dy * dy);
+            const nx = len > 0 ? -dy / len * offset : 0;
+            const ny = len > 0 ? dx / len * offset : 0;
+
+            ctx.beginPath();
+            ctx.moveTo(p1.x + nx, p1.y + ny);
+            ctx.lineTo(p2.x + nx, p2.y + ny);
+            ctx.strokeStyle = (originalCount === -1 || edges.indexOf({...arguments}) < originalCount + (edges.length - originalCount)) ? '#aaa' : '#aaa';
+            // дублирующие сделаем пунктиром
+            const edgeIdx = edges.findIndex(e => e.u === u && e.v === v && e.w === w);
+            if (originalCount !== -1 && edgeIdx >= originalCount) {
+                ctx.setLineDash([6, 4]);
+                ctx.strokeStyle = '#e74c3c';
+            } else {
+                ctx.setLineDash([]);
+                ctx.strokeStyle = '#aaa';
+            }
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // вес
+            const mx = (p1.x + p2.x) / 2 + nx * 1.5;
+            const my = (p1.y + p2.y) / 2 + ny * 1.5;
+            ctx.fillStyle = '#555';
+            ctx.font = '11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(w, mx, my);
+        });
+
+        // вершины
+        for (let i = 1; i <= n; i++) {
+            const {x, y} = pos[i];
+            ctx.beginPath();
+            ctx.arc(x, y, 18, 0, Math.PI * 2);
+            ctx.fillStyle = '#5b9bd5';
+            ctx.fill();
+            ctx.strokeStyle = '#3a7ab5';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 13px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(i, x, y);
+        }
+
+        // маршрут
+        ctx.strokeStyle = 'rgba(231, 76, 60, 0.7)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < route.length; i++) {
+            const {x, y} = pos[route[i]];
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // старт
+        if (route.length > 0) {
+            const start = pos[route[0]];
+            ctx.beginPath();
+            ctx.arc(start.x, start.y, 22, 0, Math.PI * 2);
+            ctx.strokeStyle = '#e67e22';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+        }
+    }
+
+    function showError(msg) {
+        document.getElementById('result').style.display = 'none';
+        const box = document.getElementById('errorBox');
+        box.textContent = '❌ ' + msg;
+        box.style.display = 'block';
+    }
+</script>
+</body>
+</html>
